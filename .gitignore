@@ -1,0 +1,8 @@
+package/
+*.zip
+__pycache__/
+*.pyc
+.env
+_archive_v1/
+docs/design/
+.DS_Store
