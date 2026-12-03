@@ -204,3 +204,13 @@ def test_json_responses_declare_utf8(client):
         "username": "zhangsan2", "email": "z2@x.com"})
     assert dup.status_code == 400 and "每人只能有一个账号" in dup.json()["detail"]
     assert dup.headers["content-type"] == "application/json; charset=utf-8"
+
+
+def test_security_headers_on_every_response(client):
+    """API 和 401 响应都带 CSP、防点击劫持等安全头。"""
+    for path in ("/api/health", "/api/auth/me"):
+        h = client.get(path).headers
+        assert "script-src 'self'" in h["content-security-policy"]
+        assert "frame-ancestors 'none'" in h["content-security-policy"]
+        assert h["x-frame-options"] == "DENY" and h["x-content-type-options"] == "nosniff"
+        assert h["referrer-policy"] == "no-referrer"

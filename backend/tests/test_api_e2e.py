@@ -630,3 +630,10 @@ def test_oauth_callback_puts_feishu_email_in_token(client):
     token = ok.headers["location"].split("#token=")[1]
     claims = _jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
     assert claims["email"] == "zs@example.com"
+
+
+def test_apply_rejects_overlong_fields(client):
+    """申请字段有长度上限，超长直接 422，不落库、不推卡片。"""
+    r = client.post("/api/requests/apply", headers=_auth(USER, "张三"),
+                    json={"username": "u" * 129, "email": "zs@example.com"})
+    assert r.status_code == 422

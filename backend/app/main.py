@@ -49,7 +49,42 @@ class JsonCharsetMiddleware:
         await self.app(scope, receive, _send)
 
 
+# 前端是同源托管的 SPA：脚本只允许本站；AntD 用 CSS-in-JS 注入 <style>，所以 style-src 要放开 inline。
+# 登录 token 存在 localStorage，CSP 是防 XSS 偷 token 的第二道防线。
+_SECURITY_HEADERS = [
+    (b"content-security-policy",
+     b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+     b"connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
+     b"form-action 'self'; frame-ancestors 'none'"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"no-referrer"),
+]
+
+
+class SecurityHeadersMiddleware:
+    """所有响应加安全头（CSP / 防点击劫持 / 禁 MIME 嗅探 / 不带 Referer）。已有同名头时不覆盖。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def _send(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {k.lower() for k, _ in headers}
+                headers += [(k, v) for k, v in _SECURITY_HEADERS if k not in present]
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, _send)
+
+
 app.add_middleware(JsonCharsetMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],

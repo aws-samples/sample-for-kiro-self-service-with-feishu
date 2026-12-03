@@ -14,11 +14,11 @@ MAX_LIMIT = 1_000_000
 
 class ApplyIn(BaseModel):
     """申请开通：加入积分池。usage_limit 为空 = 走组上限或 profile 默认上限。"""
-    username: str = Field(min_length=1)
+    username: str = Field(min_length=1, max_length=128)  # IAM Identity Center UserName 上限 128
     email: EmailStr
-    given_name: str = ""
-    family_name: str = ""
-    group: str = ""
+    given_name: str = Field(default="", max_length=128)
+    family_name: str = Field(default="", max_length=128)
+    group: str = Field(default="", max_length=128)
     usage_limit: int | None = Field(default=None, ge=1, le=MAX_LIMIT)
     reason: str = Field(default="", max_length=500)
 
