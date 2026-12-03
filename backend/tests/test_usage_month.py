@@ -83,3 +83,17 @@ def test_current_month_helper():
     with patch.object(U, "get_month_usage_by_user", return_value={"x": 1}) as g:
         assert U.get_current_month_usage_by_user(force=True) == {"x": 1}
         assert g.call_args.args[:2] == (y, m) and g.call_args.kwargs["force"] is True
+
+
+def test_run_query_times_out_and_stops_query(monkeypatch):
+    """Athena 查询一直 RUNNING：超过上限后停止查询并报错，不会无限轮询。"""
+    from unittest.mock import MagicMock
+    client = MagicMock()
+    client.start_query_execution.return_value = {"QueryExecutionId": "q1"}
+    client.get_query_execution.return_value = {"QueryExecution": {"Status": {"State": "RUNNING"}}}
+    monkeypatch.setattr(U, "get_session", lambda: MagicMock(client=lambda *a, **k: client))
+    monkeypatch.setattr(U, "_QUERY_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(U.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="已停止"):
+        U._run_query("SELECT 1")
+    client.stop_query_execution.assert_called_once_with(QueryExecutionId="q1")

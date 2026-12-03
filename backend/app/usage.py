@@ -46,6 +46,9 @@ def _resolve_table() -> str:
     return tl[0]["Name"]
 
 
+_QUERY_TIMEOUT_SECONDS = 60
+
+
 def _run_query(query: str) -> list[list[str]]:
     """执行 Athena 查询，轮询至完成，返回数据行（不含表头）。"""
     client = get_session().client("athena", region_name=settings.aws_region)
@@ -54,12 +57,16 @@ def _run_query(query: str) -> list[list[str]]:
         QueryExecutionContext={"Database": settings.athena_database},
         ResultConfiguration={"OutputLocation": settings.athena_output_bucket},
     )["QueryExecutionId"]
+    deadline = time.monotonic() + _QUERY_TIMEOUT_SECONDS
     while True:
         st = client.get_query_execution(QueryExecutionId=qid)["QueryExecution"]["Status"]
         state = st["State"]
         if state in ("SUCCEEDED", "FAILED", "CANCELLED"):
             break
-        time.sleep(1)
+        if time.monotonic() > deadline:  # 有上限的轮询：超时就停掉查询，不让请求线程一直挂着
+            client.stop_query_execution(QueryExecutionId=qid)
+            raise RuntimeError(f"Athena 查询超过 {_QUERY_TIMEOUT_SECONDS} 秒未完成，已停止")
+        time.sleep(1)  # nosemgrep - Athena 没有完成回调，按 1 秒间隔轮询状态（上面有超时上限）
     if state != "SUCCEEDED":
         raise RuntimeError(f"Athena 查询失败: {st.get('StateChangeReason', state)}")
     result = client.get_query_results(QueryExecutionId=qid)

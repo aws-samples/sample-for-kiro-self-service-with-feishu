@@ -809,7 +809,7 @@ function PoolPanel({ info, loading, reload }: { info: PoolInfo | null; loading: 
               message="买席位 / 买 credits 只能在 Kiro 控制台完成"
               description={<span>
                 Kiro 控制台 → Pool and Access Management → Credit sharing →「Add seat」/「Buy more credits」（追加 credits 约 ${b?.addon_credit_price_usd ?? 0.04}/credit，12 个月有效，单次 125 起）。
-                {info?.console_url && <> <a href={info.console_url} target="_blank" rel="noreferrer">打开控制台</a></>}
+                {info?.console_url?.startsWith('https://') && <> <a href={info.console_url} target="_blank" rel="noopener noreferrer">打开控制台</a></>}
               </span>} />
           </Card>
         </Col>
