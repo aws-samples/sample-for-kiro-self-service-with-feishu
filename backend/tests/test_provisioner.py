@@ -240,6 +240,26 @@ def test_bulk_cancel_orphan_not_in_pool_and_idc_user_gone():
     mapping.delete.assert_called_once_with("u-orphan")
 
 
+def test_bulk_cancel_refuses_user_not_in_mapping():
+    """回收前先查映射表：不是本平台管理的 UserId 不动积分池、不删 IdC 用户。"""
+    client = MagicMock()
+    session = MagicMock()
+    session.client.return_value = client
+    mapping = MagicMock()
+    mapping.get.return_value = None
+    with patch("app.provisioner.get_session", return_value=session), \
+         patch("app.provisioner.get_identity_store_id", return_value="d-1"), \
+         patch("app.mapping_store.MappingStore", return_value=mapping), \
+         patch("app.provisioner.pool.list_limits", return_value=[]), \
+         patch("app.provisioner.pool.remove_member") as rm:
+        res = P.bulk_cancel(["u-foreign"])
+    assert res[0]["user_id"] == "u-foreign" and not res[0]["success"]
+    assert "映射表里没有" in res[0]["error"]
+    rm.assert_not_called()
+    client.delete_user.assert_not_called()
+    mapping.delete.assert_not_called()
+
+
 def test_remove_member_not_in_pool_is_success():
     """回收不在池里的账号：DeleteAssignment 返回 not_found 视为成功，不报错。"""
     from app import pool

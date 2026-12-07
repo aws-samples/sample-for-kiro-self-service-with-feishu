@@ -47,9 +47,9 @@ def test_cps_uses_management_endpoint_and_q_signing():
     assert service == "q" and payload == {"a": 1}
 
 
-def test_zorn_uses_user_subscriptions_signing():
+def test_subscriptions_uses_user_subscriptions_signing():
     with patch("app.kiro_api.signed_post", return_value={}) as sp:
-        K.zorn("ListSeatAssignments", {})
+        K.subscriptions("ListSeatAssignments", {})
     url, target, service, _ = sp.call_args.args
     assert "service.user-subscriptions." in url
     assert target == "AWSZornControlPlaneService.ListSeatAssignments"

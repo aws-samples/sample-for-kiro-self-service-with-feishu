@@ -872,11 +872,11 @@ function GroupsPanel() {
         分组即 IAM Identity Center 的 Group（申请表单的分组下拉从这里拉取）。新建后用户申请账号时即可选择；开通时账号会加入该组。
         平台按「个人」把账号加入积分池；如果在 Kiro 控制台把整个组加入了积分池，组内成员会自动获得访问。
       </Typography.Paragraph>
-      {allowlist.length > 0 && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} data-testid="allowlist-hint"
-          message={`已启用分组白名单 ALLOWED_GROUPS：员工只能申请 ${allowlist.join('、')}`}
-          description="新建分组不受白名单限制，但新组需要加进 ALLOWED_GROUPS（并重启服务）才能被申请。" />
-      )}
+      <Alert type="warning" showIcon style={{ marginBottom: 12 }} data-testid="allowlist-hint"
+        message={allowlist.length > 0
+          ? `员工只能申请 ${allowlist.join('、')}（ALLOWED_GROUPS；为空时只有默认组 KIRO_GROUP_NAME）`
+          : '员工不能申请任何分组：ALLOWED_GROUPS 和 KIRO_GROUP_NAME 都没有配置'}
+        description="新建分组不受这个限制，但新组要把组名加进 ALLOWED_GROUPS（并重启服务）、把组 ID 加进运行角色策略里 CreateGroupMembership 的 Resource，才能被申请和开通。" />
       <Space style={{ marginBottom: 16 }}>
         <Input placeholder="新分组名，如 Team-Backend" value={newName} onChange={(e) => setNewName(e.target.value)}
           onPressEnter={doCreate} style={{ width: 280 }} />
@@ -885,9 +885,8 @@ function GroupsPanel() {
       <Table rowKey="name" dataSource={groups} loading={loading} size="small" pagination={{ pageSize: 15 }}
         columns={[
           { title: '分组名', dataIndex: 'name' },
-          { title: '能否申请', dataIndex: 'allowed', render: (ok: boolean) => allowlist.length === 0
-            ? <span style={{ color: '#888' }}>可申请（未启用白名单）</span>
-            : ok ? <Tag color="green">在白名单</Tag> : <Tag color="red">不在白名单</Tag> },
+          { title: '能否申请', dataIndex: 'allowed', render: (ok: boolean) =>
+            ok ? <Tag color="green">可申请</Tag> : <Tag color="red">不可申请</Tag> },
         ]} />
     </Card>
   )

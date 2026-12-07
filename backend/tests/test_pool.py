@@ -132,7 +132,7 @@ def test_seat_status_plan_code_and_mapping(prepaid):
     resp = {"activeSeats": 1, "inactiveUsers": 1, "totalSeats": 3, "availableSeats": 2,
             "items": [{"userId": "u1", "status": "ACTIVE", "activatedAt": 1.0},
                       {"userId": "u2", "status": "INACTIVE"}]}
-    with patch("app.pool.kiro_api.zorn", return_value=resp) as z:
+    with patch("app.pool.kiro_api.subscriptions", return_value=resp) as z:
         s = P.seat_status()
     assert z.call_args.args[1]["planCode"] == "KIRO_POOLING_SEAT_PREPAID"
     assert s["users"]["u1"]["status"] == P.SEATED
@@ -141,7 +141,7 @@ def test_seat_status_plan_code_and_mapping(prepaid):
 
 
 def test_seat_status_postpaid_plan_code(postpaid):
-    with patch("app.pool.kiro_api.zorn", return_value={"activeSeats": 0, "items": []}) as z:
+    with patch("app.pool.kiro_api.subscriptions", return_value={"activeSeats": 0, "items": []}) as z:
         P.seat_status()
     assert z.call_args.args[1]["planCode"] == "KIRO_POOLING_SEAT"
 
@@ -198,9 +198,9 @@ def test_set_limit_zero_allowed_and_skips_check_when_balance_unavailable(postpai
 
 
 def test_effective_limit_none_and_value(postpaid):
-    with patch("app.pool.kiro_api.zorn", return_value={}):
+    with patch("app.pool.kiro_api.subscriptions", return_value={}):
         assert P.effective_limit("u1") is None
-    with patch("app.pool.kiro_api.zorn", return_value={
+    with patch("app.pool.kiro_api.subscriptions", return_value={
             "effectiveLimit": 200.0, "source": {"scope": "GROUP", "scopeId": "g1"}}):
         assert P.effective_limit("u1") == {"limit": 200.0, "scope": "GROUP", "scope_id": "g1"}
 

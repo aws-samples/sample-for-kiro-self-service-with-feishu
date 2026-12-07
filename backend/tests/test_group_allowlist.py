@@ -1,6 +1,6 @@
 """组白名单 ALLOWED_GROUPS（#5）与组名醒目显示（#6）。
 
-白名单为空 = 不限制（与原行为一致）；非空时下拉、提交、审批执行都只认白名单里的组。
+白名单为空 = 只允许默认组 KIRO_GROUP_NAME（fail closed）；非空时下拉、提交、审批执行都只认白名单里的组。
 """
 import os
 import sys
@@ -32,10 +32,20 @@ def allow(monkeypatch):
 
 # ---- 配置解析 ----
 
-def test_group_allowed_empty_means_unrestricted(allow):
+def test_group_allowed_empty_means_default_group_only(allow, monkeypatch):
+    assert settings.allowed_group_set() == {"Q"}
+    assert settings.group_allowed("") and settings.group_allowed("Q")
+    assert not settings.group_allowed("Admins-test")
+    assert settings.group_allowlist_flag("Admins-test") is False
+    monkeypatch.setattr(settings, "kiro_group_name", "")   # 默认组也没配：任何组都不能申请
     assert settings.allowed_group_set() == set()
-    assert settings.group_allowed("Admins-test") and settings.group_allowed("")
-    assert settings.group_allowlist_flag("Admins-test") is None
+    assert not settings.group_allowed("") and not settings.group_allowed("Admins-test")
+
+
+def test_shipped_defaults_fail_closed():
+    from app.config import Settings
+    assert Settings.model_fields["allowed_groups"].default == ""
+    assert Settings.model_fields["require_feishu_email_match"].default is True
 
 
 def test_group_allowed_nonempty(allow):
@@ -53,10 +63,11 @@ def test_group_allowed_nonempty(allow):
 
 # ---- GET /api/requests/groups ----
 
-def test_groups_endpoint_lists_all_when_empty(client, allow):
+def test_groups_endpoint_lists_default_group_only_when_empty(client, allow, monkeypatch):
+    monkeypatch.setattr(settings, "kiro_group_name", "kiro-pool-users")
     with patch("app.routers.request_router.list_idc_groups", return_value=IDC_GROUPS):
         r = client.get("/api/requests/groups", headers=_auth(USER, "张三"))
-    assert r.json() == IDC_GROUPS
+    assert r.json() == ["kiro-pool-users"]
 
 
 def test_groups_endpoint_filters_by_allowlist(client, allow):
@@ -99,8 +110,9 @@ def test_apply_inside_allowlist_ok(client, allow):
     assert _apply(client, "kiro-pool-test").status_code == 200
 
 
-def test_apply_any_group_when_allowlist_empty(client, allow):
-    assert _apply(client, "Admins-test").status_code == 200
+def test_apply_only_default_group_when_allowlist_empty(client, allow):
+    assert _apply(client, "Admins-test").status_code == 400
+    assert _apply(client, "").status_code == 200          # 空组 = 默认组 Q
 
 
 # ---- 审批执行 ----
@@ -117,8 +129,17 @@ def test_execute_blocks_group_outside_allowlist(stores, allow):
     assert "Admins-test" in out.result["error"] and "没有创建用户" in out.result["error"]
 
 
-def test_execute_allows_group_when_allowlist_empty(stores, allow):
+def test_execute_blocks_other_group_when_allowlist_empty(stores, allow):
     req = _apply_req(stores, group="Admins-test")
+    stores.claim_approve(req.request_id, "ou_admin")
+    with patch("app.approval.provisioner.provision") as prov:
+        out = stores.execute_approved(req.request_id)
+    prov.assert_not_called()
+    assert out.status == "failed" and out.result["error_step"] == "validate_allowlist"
+
+
+def test_execute_allows_default_group_when_allowlist_empty(stores, allow):
+    req = _apply_req(stores, group="Q")
     stores.claim_approve(req.request_id, "ou_admin")
     fake = MagicMock(success=True, user_id="uid-1", warning="", steps_succeeded=["user_created"])
     with patch("app.approval.provisioner.provision", return_value=fake) as prov:
@@ -134,11 +155,12 @@ def _md_blocks(card):
 
 
 def test_card_group_bold_own_block(allow):
+    allow("kiro-pool-test")
     card = cards.build_approval_card("r1", "apply", "张三", {"username": "zs", "group": "kiro-pool-test"})
     blocks = _md_blocks(card)
     assert "**分组：kiro-pool-test**" in blocks           # 单独一个块，组名加粗
     assert not any("分组" in b for b in blocks if b != "**分组：kiro-pool-test**")
-    assert "不在白名单" not in str(card)                   # 白名单为空不判断
+    assert "不在白名单" not in str(card)                   # 在白名单里不标红
 
 
 def test_card_marks_group_outside_allowlist(allow):
@@ -163,9 +185,10 @@ def test_limit_change_card_has_no_group_line(allow):
 # ---- 管理端 ----
 
 def test_admin_requests_flag_group_allowed(client, allow):
+    allow("Admins-test")
     assert _apply(client, "Admins-test").status_code == 200
     rows = client.get("/api/admin/requests", headers=_auth(ADMIN, "Admin")).json()
-    assert rows[0]["group_allowed"] is None               # 白名单为空：不判断
+    assert rows[0]["group_allowed"] is True
     allow("kiro-pool-test")                               # 提交后收紧白名单
     rows = client.get("/api/admin/requests", headers=_auth(ADMIN, "Admin")).json()
     assert rows[0]["group_allowed"] is False

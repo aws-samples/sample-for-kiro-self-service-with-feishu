@@ -14,7 +14,8 @@ JSON-1.0 协议手动 SigV4 签名调用。三类端点：
 
 错误统一抛 KiroApiError（kind：conflict / not_found / throttled / access_denied /
 validation / other），限流（429）指数退避重试。接口为非公开接口，AWS 侧变更可能需要适配，
-所有调用都收敛在本模块。
+所有调用都收敛在本模块。表中 X-Amz-Target 前缀和签名服务名是这些端点协议的一部分（Kiro 控制台
+发出的请求里就是这些值），不能改名；本模块的函数名和常量名按用途命名。
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from app.aws import get_frozen_credentials
 from app.config import settings
 
 CPS_TARGET = "KiroControlPlaneQDeveloperService."
-ZORN_TARGET = "AWSZornControlPlaneService."
+SUBSCRIPTIONS_TARGET = "AWSZornControlPlaneService."
 
 _KIND_BY_TYPE = {
     "ConflictException": "conflict",
@@ -104,7 +105,7 @@ def cps_endpoint(region: str | None = None) -> str:
     return f"https://management.{region or settings.aws_region}.kiro.dev/"
 
 
-def zorn_endpoint(region: str | None = None) -> str:
+def subscriptions_endpoint(region: str | None = None) -> str:
     return f"https://service.user-subscriptions.{region or settings.aws_region}.amazonaws.com/"
 
 
@@ -114,10 +115,10 @@ def cps(op: str, payload: dict | None = None, *, credentials=None, max_retries: 
         cps_endpoint(), CPS_TARGET + op, "q", payload or {}, credentials=credentials), max_retries)
 
 
-def zorn(op: str, payload: dict, *, credentials=None, max_retries: int = 3) -> dict:
+def subscriptions(op: str, payload: dict, *, credentials=None, max_retries: int = 3) -> dict:
     """订阅服务（只读：席位、余额、生效上限）。"""
     return _with_retry(lambda: signed_post(
-        zorn_endpoint(), ZORN_TARGET + op, "user-subscriptions", payload,
+        subscriptions_endpoint(), SUBSCRIPTIONS_TARGET + op, "user-subscriptions", payload,
         credentials=credentials), max_retries)
 
 

@@ -1,5 +1,13 @@
 # Kiro 企业账号自助管理平台（积分池版）· 产品文档
 
+> ⚠️ **非生产用途声明 / Non-production disclaimer**
+>
+> This is sample code, for non-production usage. You should work with your security and legal teams to
+> meet your organizational security, regulatory and compliance requirements before deployment.
+>
+> 本仓库是示例代码，仅用于非生产环境的演示与评估。本文档描述的是测试环境的部署和验证步骤，不是生产部署方案。
+> 在任何环境部署前，请与贵司安全和法务团队一起评审，满足组织的安全、监管与合规要求。
+
 > Self-Service Kiro Account Provisioning with Feishu — Credit Pool Edition
 >
 > 面向使用 Kiro 企业版、并以**积分池**（credit pool，控制台名 Credit sharing）管理用户的客户：
@@ -113,12 +121,12 @@
 | 项 | 做法 |
 |----|------|
 | 凭证 | 全程 IAM Role（EC2 Instance Profile / ECS Task Role / EKS IRSA），代码层无任何 AK/SK 读取路径 |
-| 权限 | 运行角色策略随仓库提供：`infra/iam-policy-least-privilege.json`（最小权限，已实测） |
-| 网络 | 飞书回调走 WS 长连接，**无需公网入站**；服务只监听 127.0.0.1，对外经 HTTPS 反向代理 / ALB，安全组限制来源 |
+| 权限 | 运行角色策略随仓库提供：`infra/iam-policy-least-privilege.json`（Identity Store 限定到本目录，加组限定到 Kiro 组，应用分配限定到 Kiro profile 应用和积分池应用；少数不支持资源级权限的 action 用 `*`，见 DEPLOY-AND-VERIFY 1.2）。角色能在 Identity Center 里建删用户，按高权限角色管理 |
+| 网络 | 飞书回调走 WS 长连接，**无需公网入站**；服务只监听 127.0.0.1，测试经 SSM 端口转发访问；员工浏览器访问的入口不在本 sample 范围内 |
 | 认证 | 飞书 OAuth（state 写入 HttpOnly cookie 并在回调校验，防登录 CSRF）+ JWT；JWT 密钥缺失或少于 32 字符即拒绝服务；登录 token 走 URL fragment，不进服务器日志 |
-| 授权 | 管理员白名单（open_id 列表）；所有管理接口按管理员校验 |
+| 授权 | 管理员白名单（open_id 列表）；所有管理接口按管理员校验。员工可申请的组默认只有 `KIRO_GROUP_NAME`（`ALLOWED_GROUPS` 为空时 fail closed），申请邮箱默认必须等于飞书邮箱；回收只处理映射表里的账号 |
 | 静态文件 | 只返回前端构建目录内的文件，`..%2f` 之类的路径穿越被拦截 |
-| 存储 | 报表与查询结果桶四项 Block Public Access 全开、默认加密、只允许 TLS；报表桶只允许 Kiro 服务以本账号身份写入 |
+| 存储 | 报表与查询结果桶四项 Block Public Access 全开、默认加密；报表桶的桶策略（`infra/user-activity-report/bucket-policy.json`）拒绝非 TLS 访问，并只允许 Kiro 服务以本账号身份写入。查询结果桶没有随附桶策略，需要的话自行加同样的 TLS 限制 |
 | 防重 | 审批状态机条件更新，多管理员并发点击只有一人生效 |
 | 审计 | 申请 / 审批 / 执行 / 设上限 / 停用 / 回收 / 恢复 / 分配席位全量落 DynamoDB requests 表 |
 
@@ -128,7 +136,7 @@
 员工 / 管理员
    │ 飞书 OAuth / 卡片审批（WS 长连接，免公网）
    ▼
-FastAPI (Python 3.12) ── React + AntD (TS) 同源托管（只监听 127.0.0.1，经 HTTPS 反代对外）
+FastAPI (Python 3.12) ── React + AntD (TS) 同源托管（只监听 127.0.0.1）
    │
    ├─ IAM Identity Center          建用户 / 加组 / 组管理 / 存量扫描 / 密码邮件
    ├─ Kiro 积分池控制面             加入 / 移出积分池、分配席位、设置用量上限、购买记录
@@ -141,7 +149,7 @@ FastAPI (Python 3.12) ── React + AntD (TS) 同源托管（只监听 127.0.0.
 ```
 
 - 所有外部依赖都做了**降级设计**：池余额 / 席位 / 上限 / 用量 / 配额任一不可用时，界面显示占位符并提示，核心开通链路不受影响
-- 单 EC2 t3.small 即可承载数百人规模；无状态设计，可平迁 ECS / EKS
+- 测试环境用单台 t4g.small 跑通，没有做容量或高可用测试，规格请按自己的规模压测后决定。业务状态在 DynamoDB，但同一个飞书应用同一时间只能有一个实例在线（长连接），不能直接水平扩展
 
 ## 7. 部署要求
 
@@ -167,12 +175,12 @@ FastAPI (Python 3.12) ── React + AntD (TS) 同源托管（只监听 127.0.0.
 - **按人用量为日级**：报表每天 02:00 UTC 写入前一天数据，只包含当天用过 Kiro 的人
 - **新账号可接入人数**：受 Service Quotas「Maximum allowed users to onboard per Kiro profile」约束，超出时开通会给出可读提示
 - **存量导入的绑定目标**：仅覆盖在平台登录 / 申请过的飞书用户（平台默认不申请通讯录权限）
-- 定位为 **sample code**（MIT-0），生产部署前请按贵司安全合规要求评审
+- 定位为 **sample code**（MIT-0），仅用于非生产环境的演示与评估；在任何环境部署前请与贵司安全和法务团队一起评审
 
 ## 9. 仓库结构
 
 ```
-├── backend/            FastAPI（模块说明见 README，116 项单元测试，moto mock 无需真实 AWS）
+├── backend/            FastAPI（模块说明见 README，180+ 项单元测试，moto mock 无需真实 AWS）
 │   ├── app/routers/    auth / request / admin
 │   └── tests/
 ├── frontend/           React + TypeScript + AntD（登录 / 我的账号 / 管理后台）

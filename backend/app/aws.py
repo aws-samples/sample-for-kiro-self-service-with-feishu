@@ -7,7 +7,7 @@
 保证：
 - 凭证一律走 boto3 默认链（Role），**无任何长期 AK/SK 读取路径**
 - Identity Store ID 解析逻辑集中（优先配置，否则 sso-admin:ListInstances）
-- 内部签名 API（SWBUP / Amazon Q）所需的 frozen credentials 统一获取
+- 手动 SigV4 签名调用（Kiro 积分池接口、Identity Center 密码邮件）所需的 frozen credentials 统一获取
 """
 from __future__ import annotations
 

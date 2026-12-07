@@ -2,25 +2,67 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "IdentityCenterUsedByCode",
+      "Sid": "IdentityStoreUsersInThisStore",
       "Effect": "Allow",
       "Action": [
         "identitystore:CreateUser",
         "identitystore:DescribeUser",
         "identitystore:GetUserId",
         "identitystore:ListUsers",
-        "identitystore:DeleteUser",
+        "identitystore:DeleteUser"
+      ],
+      "Resource": [
+        "arn:aws:identitystore::ACCOUNT_ID:identitystore/IDENTITY_STORE_ID",
+        "arn:aws:identitystore:::user/*"
+      ]
+    },
+    {
+      "Sid": "IdentityStoreGroupsInThisStore",
+      "Effect": "Allow",
+      "Action": [
         "identitystore:CreateGroup",
-        "identitystore:CreateGroupMembership",
         "identitystore:GetGroupId",
-        "identitystore:ListGroups",
-        "sso:ListInstances",
-        "sso-directory:UpdatePassword",
-        "sts:GetCallerIdentity",
+        "identitystore:ListGroups"
+      ],
+      "Resource": [
+        "arn:aws:identitystore::ACCOUNT_ID:identitystore/IDENTITY_STORE_ID",
+        "arn:aws:identitystore:::group/*"
+      ]
+    },
+    {
+      "Sid": "IdentityStoreMembershipKiroGroupsOnly",
+      "Effect": "Allow",
+      "Action": [
+        "identitystore:CreateGroupMembership"
+      ],
+      "Resource": [
+        "arn:aws:identitystore::ACCOUNT_ID:identitystore/IDENTITY_STORE_ID",
+        "arn:aws:identitystore:::user/*",
+        "arn:aws:identitystore:::group/KIRO_GROUP_ID"
+      ]
+    },
+    {
+      "Sid": "IdentityCenterInstanceAndKiroApplication",
+      "Effect": "Allow",
+      "Action": [
         "sso:DescribeInstance",
         "sso:CreateApplicationAssignment",
         "sso:DeleteApplicationAssignment",
         "sso:ListApplicationAssignments"
+      ],
+      "Resource": [
+        "arn:aws:sso:::instance/SSO_INSTANCE_ID",
+        "arn:aws:sso::ACCOUNT_ID:application/SSO_INSTANCE_ID/KIRO_PROFILE_APPLICATION_ID",
+        "arn:aws:sso::ACCOUNT_ID:application/SSO_INSTANCE_ID/KIRO_POOL_APPLICATION_ID"
+      ]
+    },
+    {
+      "Sid": "NoResourceLevelPermissions",
+      "Effect": "Allow",
+      "Action": [
+        "sso:ListInstances",
+        "sso-directory:UpdatePassword",
+        "sts:GetCallerIdentity"
       ],
       "Resource": "*"
     },
@@ -83,19 +125,30 @@
       "Resource": "*"
     },
     {
-      "Sid": "KiroUsageAnalyticsRead",
+      "Sid": "KiroUsageAnalyticsAthenaWorkgroup",
       "Effect": "Allow",
       "Action": [
         "athena:StartQueryExecution",
         "athena:GetQueryExecution",
         "athena:GetQueryResults",
-        "athena:StopQueryExecution",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:REGION:ACCOUNT_ID:workgroup/primary"
+    },
+    {
+      "Sid": "KiroUsageAnalyticsGlueDatabase",
+      "Effect": "Allow",
+      "Action": [
         "glue:GetTable",
         "glue:GetTables",
         "glue:GetDatabase",
         "glue:GetPartitions"
       ],
-      "Resource": "*"
+      "Resource": [
+        "arn:aws:glue:REGION:ACCOUNT_ID:catalog",
+        "arn:aws:glue:REGION:ACCOUNT_ID:database/kiro_user_report",
+        "arn:aws:glue:REGION:ACCOUNT_ID:table/kiro_user_report/*"
+      ]
     },
     {
       "Sid": "KiroUsageAnalyticsS3Buckets",
@@ -110,16 +163,21 @@
       ]
     },
     {
-      "Sid": "KiroUsageAnalyticsS3Objects",
+      "Sid": "KiroUsageAnalyticsReportRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::kiro-user-activity-ACCOUNT_ID/*"
+    },
+    {
+      "Sid": "KiroUsageAnalyticsAthenaResults",
       "Effect": "Allow",
       "Action": [
         "s3:GetObject",
         "s3:PutObject"
       ],
-      "Resource": [
-        "arn:aws:s3:::kiro-user-activity-ACCOUNT_ID/*",
-        "arn:aws:s3:::kiro-user-report-dashboard-athena-results-ACCOUNT_ID/*"
-      ]
+      "Resource": "arn:aws:s3:::kiro-user-report-dashboard-athena-results-ACCOUNT_ID/*"
     }
   ]
 }

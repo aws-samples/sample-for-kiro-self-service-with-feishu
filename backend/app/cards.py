@@ -23,7 +23,7 @@ def _limit_text(v) -> str:
 
 
 def group_line(payload: dict) -> str:
-    """开通申请的分组行（lark_md）：组名加粗单独一行；配了白名单且组不在里面时加红字标注。"""
+    """开通申请的分组行（lark_md）：组名加粗单独一行；组不在可申请范围内时加红字标注。"""
     group = payload.get("group") or ""
     name = group or f"{settings.kiro_group_name}（默认组）"
     line = f"**分组：{name}**"

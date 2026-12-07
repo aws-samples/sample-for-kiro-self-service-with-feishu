@@ -79,7 +79,7 @@ backend/app/
 └── main.py          FastAPI 入口（启动 WS + 托管前端，静态文件路径防穿越）
 frontend/            React + TS + AntD（登录 / 我的账号 / 管理后台）
 infra/
-├── iam-policy-least-privilege.json  运行角色最小权限策略（已实测）
+├── iam-policy-least-privilege.json  运行角色的收窄权限策略（Identity Store / 应用分配限定到具体资源）
 ├── iam-policy-ssm-env.json  可选：实例从 SSM 读取 .env 的权限
 ├── create_table.py  DynamoDB 建表脚本
 ├── ec2/             EC2 启动脚本（user-data）+ systemd 服务 + 取 .env 脚本
@@ -112,7 +112,9 @@ ADMIN_OPEN_IDS=ou_demo_admin python demo_server.py   # 输出 ADMIN_TOKEN / USER
 ## 部署前置
 
 1. 建表：`python infra/create_table.py`
-2. 运行载体绑定 IAM Role，附加 `infra/iam-policy-least-privilege.json`，说明见 DEPLOY-AND-VERIFY 1.2 节
+2. 运行载体绑定 IAM Role，附加 `infra/iam-policy-least-privilege.json`（替换 `ACCOUNT_ID` / `REGION` / `IDENTITY_STORE_ID` / `SSO_INSTANCE_ID` / `KIRO_PROFILE_APPLICATION_ID` / `KIRO_POOL_APPLICATION_ID` / `KIRO_GROUP_ID`），说明见 DEPLOY-AND-VERIFY 1.2 节。
+   角色运行在 Kiro profile 所在、并能管理 IAM Identity Center 目录的账号；本 sample 只在 account instance（两者同一账号）上测试过。
+   用 organization instance 时优先放在 Identity Center 的委托管理员账号，不要放在管理账号。能使用这个角色的人可以在 Identity Center 里建删用户、把用户加进 Kiro 组，按高权限角色管理
 3. （可选）用量报表：按 `infra/user-activity-report/` 建 S3 桶与 Athena 表，并在 Kiro 控制台 Controls 打开 CSV 报表
 4. 云上部署：`infra/ec2/`（EC2 启动脚本 + systemd 服务，`.env` 走 SSM SecureString，不开公网入口）
 5. 飞书应用、环境变量与端到端验证见 [docs/DEPLOY-AND-VERIFY.md](docs/DEPLOY-AND-VERIFY.md)

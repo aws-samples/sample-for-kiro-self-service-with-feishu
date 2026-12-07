@@ -203,7 +203,7 @@ def seat_status(force: bool = False) -> dict:
                  "applicationArn": ctx.pool_arn, "statusFilter": "ALL", "maxResults": 100}
             if token:
                 p["nextToken"] = token
-            resp = kiro_api.zorn("ListSeatAssignments", p)
+            resp = kiro_api.subscriptions("ListSeatAssignments", p)
             items.extend(resp.get("items") or [])
             if not summary:
                 summary = resp
@@ -322,7 +322,7 @@ def set_limit(scope: str, scope_id: str, limit: float | None) -> dict:
 def effective_limit(user_id: str) -> dict | None:
     """某用户的生效上限 {limit, scope, scope_id}；None = 无上限。"""
     ctx = get_context()
-    resp = kiro_api.zorn("GetEffectiveUsageLimit", {
+    resp = kiro_api.subscriptions("GetEffectiveUsageLimit", {
         "appCode": "Kiro", "accountId": ctx.account_id, "instanceArn": ctx.instance_arn,
         "userId": user_id, "resourceType": "CREDIT", "subscriptionRegion": ctx.region})
     if resp.get("effectiveLimit") is None:
@@ -379,7 +379,7 @@ def overview(force: bool = False, now: _dt.datetime | None = None) -> dict:
     ctx = get_context()
 
     def load():
-        resp = kiro_api.zorn("ListEntitlements", {
+        resp = kiro_api.subscriptions("ListEntitlements", {
             "principal": {"pool": ctx.account_id}, "ownerAccountId": ctx.account_id,
             "appCode": "Kiro", "subscriptionRegion": ctx.region, "include": ["USAGE"]})
         return resp.get("items") or []

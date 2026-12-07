@@ -30,8 +30,8 @@ class Settings(BaseSettings):
     sso_instance_arn: str = Field(default="")
     kiro_sign_in_url: str = Field(default="")
     kiro_group_name: str = Field(default="Q")
-    # 可申请的 IdC 组白名单（组显示名，逗号分隔，区分大小写）。留空 = 不限制，下拉列出全部 IdC 组。
-    # 只约束员工申请（下拉、提交、审批执行）；管理员新建分组、手工绑定、存量导入不受影响。
+    # 可申请的 IdC 组白名单（组显示名，逗号分隔，区分大小写）。留空 = 只允许默认组 KIRO_GROUP_NAME（fail closed），
+    # 两者都为空时员工不能申请任何组。只约束员工申请（下拉、提交、审批执行）；管理员新建分组、手工绑定、存量导入不受影响。
     allowed_groups: str = Field(default="")
 
     # ---- Kiro 积分池（credit pool）----
@@ -59,8 +59,9 @@ class Settings(BaseSettings):
 
     # 申请邮箱必须等于飞书登录邮箱（不区分大小写）。开启前要在飞书开放平台给应用开通
     # 「获取用户邮箱信息」contact:user.email:readonly（返回 email）或「获取用户受雇信息」
-    # contact:user.employee:readonly（返回 enterprise_email），否则登录拿不到邮箱、无法申请
-    require_feishu_email_match: bool = Field(default=False)
+    # contact:user.employee:readonly（返回 enterprise_email），否则登录拿不到邮箱、无法申请。
+    # 默认开启；确实拿不到飞书邮箱时才显式设为 false
+    require_feishu_email_match: bool = Field(default=True)
 
     # ---- 开通可靠性 ----
     # 服务启动时自动恢复「已通过但没执行完」的申请（执行中途进程重启留下的），
@@ -75,16 +76,19 @@ class Settings(BaseSettings):
         return {s.strip() for s in self.admin_open_ids.split(",") if s.strip()}
 
     def allowed_group_set(self) -> set[str]:
-        return {s.strip() for s in self.allowed_groups.split(",") if s.strip()}
+        """员工可申请的组。ALLOWED_GROUPS 为空时只有默认组（fail closed），默认组也为空则为空集。"""
+        explicit = {s.strip() for s in self.allowed_groups.split(",") if s.strip()}
+        if explicit:
+            return explicit
+        return {self.kiro_group_name} if self.kiro_group_name else set()
 
     def group_allowed(self, group: str) -> bool:
-        """组是否可申请。白名单为空时不限制，一律 True。空组名按默认组 KIRO_GROUP_NAME 判断。"""
-        allowed = self.allowed_group_set()
-        return not allowed or (group or self.kiro_group_name) in allowed
+        """组是否可申请。空组名按默认组 KIRO_GROUP_NAME 判断。"""
+        return (group or self.kiro_group_name) in self.allowed_group_set()
 
-    def group_allowlist_flag(self, group: str) -> bool | None:
-        """给界面用：白名单为空返回 None（不判断），否则返回是否在白名单里。"""
-        return self.group_allowed(group) if self.allowed_group_set() else None
+    def group_allowlist_flag(self, group: str) -> bool:
+        """给界面用：组是否在可申请范围内。"""
+        return self.group_allowed(group)
 
 
 @lru_cache

@@ -1,5 +1,5 @@
 # Kiro 积分池 bot 的 systemd 服务（由 infra/ec2/user-data.sh 安装到 /etc/systemd/system/）
-# 只监听 127.0.0.1；对外访问走 SSM 端口转发（测试）或同机 HTTPS 反向代理 / ALB（正式）。
+# 示例代码，仅用于非生产环境。只监听 127.0.0.1，通过 SSM 端口转发访问；员工浏览器访问的入口不在本 sample 范围内（见 docs/DEPLOY-AND-VERIFY.md 3.4）。
 # /etc/kiro-bot.conf 提供 AWS_REGION 与 KIRO_ENV_PARAM（.env 所在的 SSM SecureString 参数名）。
 [Unit]
 Description=Kiro credit pool bot

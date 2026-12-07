@@ -35,7 +35,7 @@ def _run_execution(request_id: str, reviewer_name: str, resume: bool = False):
 
 @router.get("/requests")
 def list_requests(status: str | None = None, _: CurrentUser = Depends(require_admin)):
-    """group_allowed：开通申请的组是否在 ALLOWED_GROUPS 里；白名单为空或不是开通申请时为 None。"""
+    """group_allowed：开通申请的组是否在可申请范围内（ALLOWED_GROUPS，为空时只有默认组）；不是开通申请时为 None。"""
     return [{**r.__dict__,
              "group_allowed": settings.group_allowlist_flag((r.payload or {}).get("group", ""))
              if r.type == "apply" else None}
@@ -389,7 +389,7 @@ def retry_seats(body: ReactivateIn, admin: CurrentUser = Depends(require_admin))
 def list_groups(_: CurrentUser = Depends(require_admin)):
     """分组管理：IDC 全部组（不受白名单过滤）+ 每个组能否被申请。
 
-    allowed_groups 为空 = 没有启用白名单，所有组都能申请。
+    ALLOWED_GROUPS 为空时只有默认组 KIRO_GROUP_NAME 能被申请。
     """
     from app.routers.request_router import list_idc_groups
 
@@ -405,7 +405,8 @@ def list_groups(_: CurrentUser = Depends(require_admin)):
 def create_group(body: GroupIn, _: CurrentUser = Depends(require_admin)):
     """新建分组 = 在 IAM Identity Center 建 Group（申请表单的分组下拉即 IDC 组）。
 
-    不受 ALLOWED_GROUPS 限制；启用了白名单时，新组要加进 ALLOWED_GROUPS 才能被申请（返回 allowed=False）。
+    不受 ALLOWED_GROUPS 限制；新组要加进 ALLOWED_GROUPS 才能被申请（返回 allowed=False），
+    并且要把组 ID 加进运行角色策略里 CreateGroupMembership 的 Resource，否则开通时加组会被拒。
     """
     from botocore.exceptions import ClientError
 

@@ -211,17 +211,15 @@ def list_idc_groups() -> list[str]:
 
 @router.get("/groups")
 def groups(_: CurrentUser = Depends(current_user)):
-    """可申请的分组：从 IDC 动态拉取 list_groups，配置了 ALLOWED_GROUPS 时只返回白名单里的组。
+    """可申请的分组：从 IDC 动态拉取 list_groups，只返回 ALLOWED_GROUPS 里的组（为空时只有默认组）。
 
     避免前端写死组名（换客户/环境无需改代码重新 build）。失败时降级为
-    配置里的默认组（配了白名单就降级为白名单本身），保证申请表单仍可用。
+    可申请组配置本身，保证申请表单仍可用。
     """
     allowed = settings.allowed_group_set()
     try:
         names = list_idc_groups()
     except Exception:
-        logger.exception("拉取 IDC 分组失败，降级为默认组")
-        if allowed:
-            return sorted(allowed)
-        return [settings.kiro_group_name] if settings.kiro_group_name else []
-    return [n for n in names if not allowed or n in allowed]
+        logger.exception("拉取 IDC 分组失败，降级为可申请组配置")
+        return sorted(allowed)
+    return [n for n in names if n in allowed]

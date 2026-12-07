@@ -1,5 +1,13 @@
 # 部署与联调清单（积分池版）/ Deploy & Bring-up Checklist (Credit Pool)
 
+> ⚠️ **非生产用途声明 / Non-production disclaimer**
+>
+> This is sample code, for non-production usage. You should work with your security and legal teams to
+> meet your organizational security, regulatory and compliance requirements before deployment.
+>
+> 本仓库是示例代码，仅用于非生产环境的演示与评估。本文档描述的是测试环境的部署和验证步骤，不是生产部署方案。
+> 在任何环境部署前，请与贵司安全和法务团队一起评审，满足组织的安全、监管与合规要求。
+
 > 从零到端到端跑通的部署与联调清单，按顺序执行，每步带验证点。
 > 端到端验证覆盖：飞书登录 / 卡片审批 / IDC 用户与加组 / 加入积分池与占座 / 用量上限 / 停用与回收 / 积分池总览 / 用量报表。
 > 本清单在 2026-11 用一个后付（POSTPAID）账号完整走通过。
@@ -25,7 +33,7 @@
 | `npm ci` 报 `EBADENGINE`，或前端构建失败 | 前端依赖（react-router 7）需要 Node.js 20+，Amazon Linux 2023 默认的 `nodejs` 包是 18 | 装 `nodejs20` / `nodejs20-npm`（`infra/ec2/user-data.sh` 已处理） |
 | 卡片回调时好时坏，部分点击没反应 | 同一个飞书应用同时有两个 bot 在线（例如本地 + 云上），回调会随机分给其中一个 | 同一时间只保留一个实例在线 |
 | EC2 上服务起不来，日志里取 .env 报 AccessDenied | 实例角色缺 `ssm:GetParameter` / `kms:Decrypt` | 附加 `infra/iam-policy-ssm-env.json`（替换 REGION / ACCOUNT_ID） |
-| 用最小权限策略后，入池、设上限报「Your account is not authorized to make this call.」，或账号页只显示快照 | Kiro 控制面以调用者身份调用的 IAM Identity Center / user-subscriptions 接口缺权限 | 在 CloudTrail Event history 里找这个角色被拒的 eventName，补上对应 action；改完等 2 分钟再试（见 1.2 节） |
+| 用随附权限策略后，入池、设上限报「Your account is not authorized to make this call.」，或账号页只显示快照 | Kiro 控制面以调用者身份调用的 IAM Identity Center / user-subscriptions 接口缺权限 | 在 CloudTrail Event history 里找这个角色被拒的 eventName，补上对应 action；改完等 2 分钟再试（见 1.2 节） |
 
 ---
 
@@ -49,17 +57,24 @@ python infra/create_table.py         # 建 kiro-account-mapping 与 kiro-account
 - [ ] 验证：两张表都在目标 Region，状态 ACTIVE
 
 ### 1.2 IAM Role
-- [ ] 给运行载体绑定 IAM Role，附加 `infra/iam-policy-least-privilege.json`：53 个具体 action，不含任何通配符 action。已在后付积分池上实测，覆盖开通、加组、入池、设置和删除上限、停用、恢复、回收、积分池总览和账号总览。
-  - 附加前把策略里的 `ACCOUNT_ID` 换成本账号 ID（用量报表的两个 S3 桶按 `<名字>-<ACCOUNT_ID>` 命名，见 1.4）。
+- [ ] **确认角色放在哪个账号**：角色要运行在 Kiro profile 所在、并能管理 IAM Identity Center 目录的账号。本 sample 只在 account instance（Kiro profile 和 Identity Center 在同一账号）上测试过；用 organization instance 时优先放在 Identity Center 的[委托管理员账号](https://docs.aws.amazon.com/singlesignon/latest/userguide/delegated-admin.html)，不要放在管理账号。能使用这个角色的人可以在 Identity Center 目录里建删用户、把用户加进 Kiro 组，按高权限角色管理：限制谁能 assume、谁能登录实例、谁在 `ADMIN_OPEN_IDS` 里。
+- [ ] 给运行载体绑定 IAM Role，附加 `infra/iam-policy-least-privilege.json`：53 个具体 action，不含任何通配符 action。权限按资源收窄：
+  - Identity Store 的用户 / 组操作只能作用于本 Identity Store；`identitystore:CreateGroupMembership` 只能加到 `KIRO_GROUP_ID` 指定的组（要开放多个组就在 Resource 里逐个列出组 ARN，与 `ALLOWED_GROUPS` 保持一致）。
+  - `sso:DescribeInstance` 和应用分配三个 action 只作用于本 Identity Center 实例和两个 Kiro 应用：Kiro profile 应用和积分池应用（CloudTrail 实测：入池 / 移出池时 Kiro 控制面会以本角色身份对这两个应用都调用 `CreateApplicationAssignment` / `DeleteApplicationAssignment`）。
+  - `sso:ListInstances`、`sso-directory:UpdatePassword`、`sts:GetCallerIdentity` 不支持资源级权限，Kiro 积分池的 `q:*` / `user-subscriptions:*` 还没收录进 Service Authorization Reference，这几组只能用 `Resource: "*"`。
+  - Athena 限定到 `primary` 工作组，Glue 限定到 `kiro_user_report` 库；报表桶只读，查询结果桶可读写。
+  - 附加前替换占位符：`ACCOUNT_ID`（本账号 ID，S3 桶也按 `<名字>-<ACCOUNT_ID>` 命名，见 1.4）、`REGION`、`IDENTITY_STORE_ID`（`d-xxxxxxxxxx`）、`SSO_INSTANCE_ID`（`ssoins-xxxxxxxxxxxx`，即 `SSO_INSTANCE_ARN` 的最后一段）、`KIRO_PROFILE_APPLICATION_ID` 和 `KIRO_POOL_APPLICATION_ID`（`aws sso-admin list-applications --instance-arn <SSO_INSTANCE_ARN>` 里 provider 为 `codewhisperer` 的应用：名字是 Kiro profile 名的那个是 profile 应用，名字以 `KiroCreditPool-` 开头的是积分池应用；取 ARN 最后一段 `apl-…`。名为 `Kiro Sign-In` 的应用不需要）、`KIRO_GROUP_ID`（`aws identitystore get-group-id --identity-store-id <ID> --alternate-identifier '{"UniqueAttribute":{"AttributePath":"displayName","AttributeValue":"<组名>"}}'`）。
+  - 在管理后台「分组管理」新建的组，要先把组 ID 加进 `CreateGroupMembership` 的 Resource、组名加进 `ALLOWED_GROUPS`，员工才能申请到这个组。
+  - 收窄后的策略在后付积分池上实测过（直接调用后端函数，不经飞书界面）：开通（建用户、加组、密码邮件、入池、占座、设上限）、清除上限、停用、恢复、回收、积分池总览、配额、用量报表、新建分组都通过；往 Kiro 组以外的组加人被 IAM 拒绝。预付池分配席位（`q:AssignSeats`）没有实测。部署后仍建议按阶段 4 走一遍，遇到 AccessDenied 按下面的方法用 CloudTrail 排查。
   - 用 IAM Access Analyzer 校验时，`q:AssignSeats`、`q:SetUsageLimit`、`q:ListCreditPurchases`、`q:GetPaymentModelEligibility`、`q:ListAssignments`、`q:ListUsageLimits`、`user-subscriptions:ListSeatAssignments` 会报 `INVALID_ACTION`：这些是 Kiro 积分池的权限，还没收录进 Service Authorization Reference，但实测必须授予（CloudTrail 里能看到对应调用）。控制台保存策略时同样会提示，选择继续保存即可。
 - [ ] 验证：载体上 `aws sts get-caller-identity` 返回的是 Role，不是长期 AK/SK
 
 > ⚠️ 积分池接口（`q:CreateAssignment` / `q:AssignSeats` / `q:SetUsageLimit` 等）由 Kiro 控制面处理，控制面会用调用者的身份继续调用 IAM Identity Center 和 user-subscriptions。
 > 所以只按 kiro.dev IAM 页列的 action 授权是不够的。实测还需要以下 7 个：
 > `sso:CreateApplicationAssignment`、`sso:DeleteApplicationAssignment`、`sso:DescribeInstance`、`sso:ListApplicationAssignments`、
-> `q:ListAssignments`、`q:ListUsageLimits`、`user-subscriptions:ListClaimAddOns`。最小权限策略里已经包含这 7 个。
+> `q:ListAssignments`、`q:ListUsageLimits`、`user-subscriptions:ListClaimAddOns`。随附策略里已经包含这 7 个。
 >
-> 使用最小权限策略时要注意：
+> 使用随附策略时要注意：
 > - **缺权限时错误信息看不出缺的是哪个 action。** 服务只会返回「Your account is not authorized to make this call.」，账号页还会悄悄退回显示映射表快照。排查要靠 CloudTrail：在 Event history 里按「Error code = AccessDenied」，或者按这个角色的会话名过滤，看被拒的 eventSource 和 eventName。
 > - **策略改动生效有延迟。** 实测改完约 1.5 分钟内，仍有已授权的 action 被拒，所以改完至少等 2 分钟再验证。
 > - **以下 action 本次实测没有被调用到**，按代码保留：`q:AssignSeats`（只在预付池分配席位时调用）、`identitystore:CreateGroup`（新建分组）、Athena / Glue / S3（用量报表）。如果预付池或用量报表报 AccessDenied，按上面的方法用 CloudTrail 排查。
@@ -111,7 +126,7 @@ python infra/create_table.py         # 建 kiro-account-mapping 与 kiro-account
 ```json
 {"scopes":{"tenant":["im:message","im:message:send_as_bot"],"user":["contact:user.base:readonly"]}}
 ```
-- [ ] 可选：要打开 `REQUIRE_FEISHU_EMAIL_MATCH`（申请邮箱必须等于飞书邮箱，见 3.1），再加一项用户身份权限：
+- [ ] `REQUIRE_FEISHU_EMAIL_MATCH` 默认开启（申请邮箱必须等于飞书邮箱，见 3.1），需要再加一项用户身份权限：
   「获取用户邮箱信息」`contact:user.email:readonly`（登录返回 `email`），或「获取用户受雇信息」
   `contact:user.employee:readonly`（返回企业邮箱 `enterprise_email`，需企业开通飞书邮箱）。
   依据：飞书[获取用户信息](https://open.feishu.cn/document/server-docs/authentication-management/login-state-management/get)的字段权限要求，没开权限时这两个字段不返回。发布版本后用户要重新登录才会带上邮箱。
@@ -136,12 +151,12 @@ python infra/create_table.py         # 建 kiro-account-mapping 与 kiro-account
 cd backend && cp .env.example .env
 ```
 - [ ] `AWS_REGION`（Kiro profile 所在 Region）/ `IDENTITY_STORE_ID` / `SSO_INSTANCE_ARN` / `KIRO_SIGN_IN_URL` / `KIRO_GROUP_NAME`（默认组）
-- [ ] 可选 `ALLOWED_GROUPS`（默认空 = 不限制）：员工可申请的 IdC 组显示名，逗号分隔、区分大小写，如 `kiro-pool-test,Team-Backend`。配置后申请表下拉只列这些组，提交和审批执行时都会校验；IdC 里的其他组（如管理员组）员工就选不到了。管理员「新建分组」、手工绑定、存量导入不受影响，但新建的组要加进来才能被申请。启用白名单时 `KIRO_GROUP_NAME` 也要在里面，否则不选组的申请会被拦下
+- [ ] `ALLOWED_GROUPS`（默认空 = 只允许默认组 `KIRO_GROUP_NAME`，fail closed）：员工可申请的 IdC 组显示名，逗号分隔、区分大小写，如 `kiro-pool-test,Team-Backend`。申请表下拉只列这些组，提交和审批执行时都会校验；IdC 里的其他组（如管理员组）员工选不到。管理员「新建分组」、手工绑定、存量导入不受影响，但新建的组要加进来（组 ID 也要加进运行角色策略，见 1.2）才能被申请。配置了 `ALLOWED_GROUPS` 时 `KIRO_GROUP_NAME` 也要在里面，否则不选组的申请会被拦下
 - [ ] `FEISHU_APP_ID` / `FEISHU_APP_SECRET` / `FEISHU_REDIRECT_URI`（与 2.3 一致）
 - [ ] `ADMIN_OPEN_IDS`（先填自己，登录后从 `/api/auth/me` 取）
 - [ ] `JWT_SECRET`（随机 32+ 字符）/ `FRONTEND_URL`（前端 build 进 static 时与平台地址同源）
 - [ ] 用量报表三项（见 1.4，可后补）
-- [ ] 可选 `REQUIRE_FEISHU_EMAIL_MATCH`（默认 `false`）：`true` 时申请邮箱必须等于飞书登录邮箱（不区分大小写），申请表的邮箱框自动填入并锁定；拿不到邮箱的用户无法申请。先按 2.4 开好邮箱权限再打开
+- [ ] `REQUIRE_FEISHU_EMAIL_MATCH`（默认 `true`）：申请邮箱必须等于飞书登录邮箱（不区分大小写），申请表的邮箱框自动填入并锁定；拿不到邮箱的用户无法申请，所以要先按 2.4 开好邮箱权限。确实拿不到飞书邮箱时才设为 `false`（员工就能填任意邮箱申请）
 - [ ] 可选 `RECOVER_APPROVED_WITHIN_HOURS`（默认 `24`）：服务启动时自动重新执行「已通过但没执行完」的申请（执行中途重启留下的），只恢复最近 N 小时内通过的；`0` 关闭自动恢复，管理员仍可点「重试」
 - [ ] **不要**在 `.env` 里填 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
 
@@ -151,8 +166,7 @@ cd frontend && npm ci && npm run build          # 需要 Node.js 20+；产物进
 cd ../backend && pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000   # 只监听本机
 ```
-> 对外访问：在同一台机器上用 HTTPS 反向代理（nginx / Caddy）或前置 ALB 把 443 转到 127.0.0.1:8000，
-> 安全组只放行公司出口 IP / VPN 网段到 443；不要把 8000 端口直接对 0.0.0.0/0 开放，也不要用 `--host 0.0.0.0`。
+> 本地联调只在本机访问。不要把 8000 端口对外开放，也不要用 `--host 0.0.0.0`；员工浏览器访问不在本 sample 范围内（见 3.4）。
 
 - [ ] 验证：日志出现 `connected to wss://msg-frontier.feishu.cn`
 - [ ] 验证：`curl 127.0.0.1:8000/api/health` → `{"status":"ok"}`
@@ -160,7 +174,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000   # 只监听本机
 
 ### 3.3 云上部署（EC2，不开公网入口）
 
-已在 Amazon Linux 2023 / t4g.small 上实测。安全组不开任何入站端口；飞书回调走长连接（出站），测试访问走 SSM 端口转发，正式对外再加 HTTPS 入口（见 3.4）。
+已在 Amazon Linux 2023 / t4g.small 上实测。安全组不开任何入站端口；飞书回调走长连接（出站），测试访问走 SSM 端口转发。本 sample 不提供让员工从浏览器访问的入口（见 3.4）。
 
 1. **`.env` 放进 SSM SecureString**（不要写进 user-data，user-data 是明文可读的）：
    ```bash
@@ -203,11 +217,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000   # 只监听本机
 
 > 参考成本：t4g.small + 16 GB gp3 + 公网 IPv4 约 $15 / 月；不用时可以停机（只收磁盘费）。
 
-### 3.4 正式对外访问（需要客户先做决定）
+### 3.4 员工浏览器访问（不在本 sample 范围内）
 
-员工要从自己的浏览器访问时，加一个 HTTPS 入口：ALB + ACM 证书（或同机 nginx / Caddy）把 443 转到实例的 127.0.0.1:8000，
-安全组只放行公司出口 IP / VPN 网段到 443；不要开放 8000，也不要用 `--host 0.0.0.0`。
-飞书后台的重定向 URL、网页应用主页和 `.env` 里的 `FEISHU_REDIRECT_URI` / `FRONTEND_URL` 同步改成 HTTPS 域名。
+本 sample 只覆盖测试环境：服务只监听 127.0.0.1，通过 SSM 端口转发访问。让员工从自己的浏览器访问需要你自己设计入口和认证方式，
+并经过贵司安全评审，本 sample 不提供也没有验证这类方案。评估时至少注意：入口必须是 HTTPS，访问来源限制在公司网络或 VPN；
+不要开放 8000 端口，也不要用 `--host 0.0.0.0`；飞书后台的重定向 URL、网页应用主页和 `.env` 里的 `FEISHU_REDIRECT_URI` / `FRONTEND_URL`
+要同步改成对应的 HTTPS 地址。
 
 ---
 
@@ -226,7 +241,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000   # 只监听本机
 - [ ] 飞书卡片点「✅ 通过」：**马上**弹出「已受理，正在处理…」；几秒后卡片变「✅ 已通过」，并收到结果通知
 - [ ] 验证：IDC 出现新用户并在组里；「账号总览」里该账号「已占座」、本月上限 100（个人上限）；测试邮箱收到密码设置邮件
 - [ ] 验证：再点「申请账号」按钮是灰的（每人一个账号）
-- [ ] 可选（配了 `ALLOWED_GROUPS`）：申请表下拉只有白名单里的组；用接口提交白名单外的组返回 400；飞书审批卡片、后台申请列表、通过确认框里组名加粗单独一行，不在白名单的标红
+- [ ] 申请表下拉只有 `ALLOWED_GROUPS` 里的组（为空时只有默认组）；用接口提交白名单外的组返回 400；飞书审批卡片、后台申请列表、通过确认框里组名加粗单独一行，不在白名单的标红
 
 ### 4.4 用量上限
 - [ ] 员工端「申请调整上限」→ 飞书通过 → 生效上限变为新值

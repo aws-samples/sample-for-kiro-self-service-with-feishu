@@ -593,11 +593,11 @@ def _auth_email(open_id, name, email):
     return {"Authorization": f"Bearer {issue_token(open_id, name, email)}"}
 
 
-def test_feishu_email_match_off_by_default(client):
-    assert settings.require_feishu_email_match is False
+def test_feishu_email_match_off(client):
+    assert settings.require_feishu_email_match is False   # conftest 显式关闭；出厂默认为 True
     me = client.get("/api/auth/me", headers=_auth_email(USER, "张三", "zs@example.com")).json()
     assert me["require_feishu_email_match"] is False and me["feishu_email"] == "zs@example.com"
-    # 关闭时申请邮箱可以和飞书邮箱不同（行为与之前一致）
+    # 关闭时申请邮箱可以和飞书邮箱不同
     r = client.post("/api/requests/apply", headers=_auth_email(USER, "张三", "zs@example.com"),
                     json={"username": "zhangsan", "email": "other@x.com"})
     assert r.status_code == 200

@@ -75,7 +75,7 @@ export interface ReqItem {
   created_at: number
   reviewed_at?: number
   exec_started_at?: number  // 最近一次开始执行的时间（判断 approved 是否卡住）
-  group_allowed?: boolean | null  // 仅管理员列表：开通申请的组是否在 ALLOWED_GROUPS 里；null = 没启用白名单
+  group_allowed?: boolean | null  // 仅管理员列表：开通申请的组是否可申请（ALLOWED_GROUPS，为空时只有默认组）；null = 不是开通申请
 }
 
 export const getMe = () => api.get<Me>('/api/auth/me').then((r) => r.data)
@@ -202,7 +202,7 @@ export const createGroup = (group_name: string) =>
   api.post<{ group_id: string; group_name: string; allowed: boolean }>('/api/admin/groups', { group_name })
     .then((r) => r.data)
 
-// 分组管理：IDC 全部组（不受白名单过滤）；allowed_groups 为空 = 没启用白名单
+// 分组管理：IDC 全部组（不受白名单过滤）；allowed_groups = 员工可申请的组（ALLOWED_GROUPS 为空时只有默认组）
 export interface AdminGroups { allowed_groups: string[]; groups: { name: string; allowed: boolean }[] }
 export const getAdminGroups = () => api.get<AdminGroups>('/api/admin/groups').then((r) => r.data)
 

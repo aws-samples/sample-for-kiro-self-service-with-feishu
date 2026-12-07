@@ -290,6 +290,7 @@ def bulk_cancel(user_ids: list[str]) -> list[dict]:
     """回收 = 移出积分池 + 清个人上限 + 删 IDC 用户 + 删映射（副账号回收，不可逆）。
 
     四件事一起做，避免残留孤儿记录（IDC 已删但映射还在 → 界面出现幽灵账号）。
+    只处理映射表里有的账号（本平台开通或导入的）；映射表里没有的 UserId 直接拒绝，避免误删 IdC 里的其他用户。
     不在积分池里的账号（已停用、开通中途失败留下的）同样能回收：remove_member 对不在池中视为成功，
     IDC 用户已经不存在也视为成功，照样删映射。
     """
@@ -305,6 +306,16 @@ def bulk_cancel(user_ids: list[str]) -> list[dict]:
         logger.warning("bulk_cancel: list_limits failed, skip limit cleanup")
     results = []
     for uid in user_ids:
+        # 只回收本平台管理的账号：映射表里没有的 UserId（如管理员在 IdC 手工建的用户）一律拒绝，不做任何操作
+        try:
+            known = mapping.get(uid) is not None
+        except Exception as exc:  # noqa: BLE001
+            results.append({"user_id": uid, "success": False, "error": f"查询映射表失败，未回收: {exc}"})
+            continue
+        if not known:
+            results.append({"user_id": uid, "success": False,
+                            "error": "映射表里没有这个账号，不是本平台管理的账号，未做任何操作"})
+            continue
         try:
             pool.remove_member(uid)
             if uid in personal_limits:
